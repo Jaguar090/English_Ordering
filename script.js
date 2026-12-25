@@ -4,6 +4,7 @@
 const DEFAULT_LIFE = 5;
 const TIME_PER_WORD = 5;
 const SPEECH_RATE = 0.8;
+const MAX_MISTAKES = 3; // 【追加】1問あたりのミス上限回数
 
 // 状態管理変数
 let allParsedQuestions = []; // 読み込んだCSVの全データ
@@ -207,7 +208,6 @@ function startGame() {
   loadQuestion();
 }
 
-// ※これ以降の loadQuestion, renderAnswerBoxes, checkAnswer 等は前回作成したものをそのまま使用してください。
 
 function loadQuestion() {
   if (currentQuestionIndex >= currentQuestions.length) {
@@ -228,6 +228,7 @@ function loadQuestion() {
   targetWords = q.en.split(' ');
   currentWordIndex = 0;
   currentMistakes = 0;
+  isAcceptingInput = true; // 【追加】解答の受付を開始
   
   // タイマー設定 (単語数 × 3秒)
   timeLeft = targetWords.length * TIME_PER_WORD;
@@ -278,26 +279,26 @@ function renderWordButtons(correctWords, distractors) {
 
 // 解答の判定（リアルタイム）
 function checkAnswer(selectedWord, btnElement) {
+  if (!isAcceptingInput) return; // 【追加】遷移待ち中はクリックを無視
+
   const correctWord = targetWords[currentWordIndex];
 
-  // 文字列として一致していれば正解（同一単語の重複を許容）
+  // 文字列として一致していれば正解
   if (selectedWord === correctWord) {
-// 【追加】正しい単語が選ばれたので、それまでに赤くなっていたボタンのエラー表示をすべてリセット
     const allButtons = wordButtonsArea.querySelectorAll('.word-btn');
     allButtons.forEach(btn => btn.classList.remove('error-shake'));
 
-    // 正解処理
     const boxes = answerArea.querySelectorAll('.answer-box');
     boxes[currentWordIndex].textContent = selectedWord;
-    boxes[currentWordIndex].style.backgroundColor = '#e8f8f5'; // 少し緑色にして正解を強調
+    boxes[currentWordIndex].style.backgroundColor = '#e8f8f5';
     boxes[currentWordIndex].style.borderColor = '#2ecc71';
-    
-// 【変更箇所】ボタンを削除(remove)するのではなく、不可視にして場所をキープする
+
     btnElement.style.visibility = 'hidden';
     currentWordIndex++;
 
     // すべて並べ終えた場合
     if (currentWordIndex >= targetWords.length) {
+      isAcceptingInput = false; // 【追加】クリア後の誤操作防止
       clearInterval(timer);
       handleQuestionClear();
     }
@@ -305,9 +306,14 @@ function checkAnswer(selectedWord, btnElement) {
     // 不正解処理
     currentMistakes++;
     btnElement.classList.remove('error-shake');
-    // アニメーションを再トリガーするためのリフロー
     void btnElement.offsetWidth;
     btnElement.classList.add('error-shake');
+
+    // 【追加】3回間違えたらミス扱いにして最初からやり直す
+    if (currentMistakes >= MAX_MISTAKES) {
+      clearInterval(timer);
+      handleMiss('Miss!');
+    }
   }
 }
 
@@ -359,21 +365,27 @@ function startTimer() {
   }, 100);
 }
 
+// タイムオーバー時の処理
 function handleTimeOver() {
+  handleMiss('Time Up!');
+}
+
+// 【追加】ミス共通処理（3回間違い / タイムオーバー）
+function handleMiss(messageText) {
+  isAcceptingInput = false; // 遷移待ち中のクリックを無効化
   life--;
   scores.miss++;
-  showMessage('Time Up!', 'msg-timeup'); // ← 【追加】
-  
-if (life <= 0) {
-    // リザルト画面に遷移するまでに少しだけTime Upを見せる
+  updateDisplays(); // ライフ減少を即座に反映
+  showMessage(messageText, 'msg-timeup');
+
+  if (life <= 0) {
     setTimeout(() => {
       showResult();
-    }, 1500); 
+    }, 1500);
   } else {
-    // 同じ問題を最初からやり直す
     setTimeout(() => {
       loadQuestion();
-    }, 1500); // タイムオーバー文字を見せてからやり直す
+    }, 1500);
   }
 }
 
